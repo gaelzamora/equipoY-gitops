@@ -1,0 +1,31 @@
+# Lo propio de AcaSneakers en observabilidad: ServiceMonitors, PrometheusRule,
+# AlertmanagerConfig (Telegram) y dashboards (carpeta monitoring/).
+# Depende de los CRDs de kube-prometheus-stack: si se sincroniza antes, reintenta.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: acasneakers
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/gaelzamora/equipoY-gitops.git
+    targetRevision: main
+    path: monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff: {duration: 30s, factor: 2, maxDuration: 5m}

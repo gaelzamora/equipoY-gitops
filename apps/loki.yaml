@@ -1,0 +1,80 @@
+# Loki en modo SingleBinary (un solo pod) con almacenamiento en PVC (NFS).
+# Recibe los logs de Fluent Bit en http://loki.monitoring.svc:3100/loki/api/v1/push
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: acasneakers
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: loki
+    targetRevision: 7.7.0          # Loki 3.6.20
+    helm:
+      releaseName: loki
+      valuesObject:
+        deploymentMode: SingleBinary
+        loki:
+          auth_enabled: false
+          commonConfig:
+            replication_factor: 1
+          storage:
+            type: filesystem
+          schemaConfig:
+            configs:
+              - from: "2024-04-01"
+                store: tsdb
+                object_store: filesystem
+                schema: v13
+                index:
+                  prefix: loki_index_
+                  period: 24h
+          limits_config:
+            retention_period: 72h
+            allow_structured_metadata: true
+            volume_enabled: true
+          compactor:
+            retention_enabled: true
+            delete_request_store: filesystem
+            working_directory: /var/loki/compactor
+          pattern_ingester:
+            enabled: false
+        singleBinary:
+          replicas: 1
+          persistence:
+            enabled: true
+            size: 5Gi
+            storageClass: nfs-client
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 512Mi}
+        # Componentes del modo distribuido y cachés: apagados (no caben en 16 GB y no hacen falta).
+        backend: {replicas: 0}
+        read: {replicas: 0}
+        write: {replicas: 0}
+        gateway: {enabled: false}
+        chunksCache: {enabled: false}
+        resultsCache: {enabled: false}
+        memcachedExporter: {enabled: false}
+        lokiCanary: {enabled: false}
+        test: {enabled: false}
+        ruler: {enabled: false}
+        sidecar:
+          rules: {enabled: false}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: {duration: 20s, factor: 2, maxDuration: 5m}

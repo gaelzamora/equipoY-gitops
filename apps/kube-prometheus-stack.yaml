@@ -1,0 +1,190 @@
+# Prometheus, Alertmanager, Grafana, node-exporter y kube-state-metrics.
+# Chart 94.3.0 (operator v0.95.x): kubeVersion >=1.25 -> compatible con 1.30.14.
+# Secretos que NO están en Git (los crea equipoY-app/infra/fase4/01-secretos-monitoreo.sh):
+#   monitoring/grafana-admin (admin-user, admin-password) y monitoring/telegram-bot (token).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: acasneakers
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 94.3.0
+    helm:
+      releaseName: kube-prometheus-stack
+      valuesObject:
+        fullnameOverride: kps
+
+        # kubeadm publica scheduler, controller-manager, etcd y kube-proxy solo en 127.0.0.1:
+        # Prometheus no puede leerlos y sus alertas quedarían disparadas para siempre.
+        kubeControllerManager: {enabled: false}
+        kubeScheduler: {enabled: false}
+        kubeEtcd: {enabled: false}
+        kubeProxy: {enabled: false}
+        defaultRules:
+          create: true
+          rules:
+            etcd: false
+            kubeControllerManager: false
+            kubeSchedulerAlerting: false
+            kubeSchedulerRecording: false
+            kubeProxy: false
+
+        prometheusOperator:
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 192Mi}
+
+        prometheus:
+          ingress:
+            enabled: true
+            ingressClassName: nginx
+            hosts: [prometheus.equipoy.192.168.14.130.nip.io]
+            paths: [/]
+          prometheusSpec:
+            scrapeInterval: 15s
+            evaluationInterval: 15s
+            retention: 3d
+            retentionSize: 4GB
+            # Leer ServiceMonitors y PrometheusRules de cualquier namespace, sin exigir
+            # la etiqueta "release" del chart.
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            probeSelectorNilUsesHelmValues: false
+            resources:
+              requests: {cpu: 150m, memory: 512Mi}
+              limits: {memory: 1200Mi}
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: nfs-client
+                  accessModes: [ReadWriteOnce]
+                  resources:
+                    requests: {storage: 5Gi}
+
+        alertmanager:
+          ingress:
+            enabled: true
+            ingressClassName: nginx
+            hosts: [alertmanager.equipoy.192.168.14.130.nip.io]
+            paths: [/]
+          alertmanagerSpec:
+            retention: 72h
+            # Toma la ruta y el receptor de Telegram de monitoring/alertmanagerconfig-telegram.yaml
+            alertmanagerConfigSelector:
+              matchLabels:
+                alertmanagerConfig: acasneakers
+            # Sin esto el operador solo enrutaría alertas con namespace="monitoring".
+            alertmanagerConfigMatcherStrategy:
+              type: None
+            resources:
+              requests: {cpu: 10m, memory: 48Mi}
+              limits: {memory: 128Mi}
+            storage:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: nfs-client
+                  accessModes: [ReadWriteOnce]
+                  resources:
+                    requests: {storage: 1Gi}
+
+        grafana:
+          admin:
+            existingSecret: grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
+          defaultDashboardsTimezone: America/Mexico_City
+          ingress:
+            enabled: true
+            ingressClassName: nginx
+            hosts: [grafana.equipoy.192.168.14.130.nip.io]
+            path: /
+          persistence:
+            enabled: true
+            type: pvc
+            storageClassName: nfs-client
+            accessModes: [ReadWriteOnce]
+            size: 1Gi
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 384Mi}
+          sidecar:
+            dashboards:
+              enabled: true
+              label: grafana_dashboard
+              labelValue: "1"
+              folderAnnotation: grafana_folder
+              provider:
+                foldersFromFilesStructure: true
+          # Loki y Tempo con correlación en ambos sentidos:
+          #   log -> traza: campo derivado trace_id del JSON del log.
+          #   traza -> logs: busca en Loki las líneas con ese trace_id.
+          additionalDataSources:
+            - name: Loki
+              uid: loki
+              type: loki
+              access: proxy
+              url: http://loki.monitoring.svc.cluster.local:3100
+              jsonData:
+                maxLines: 1000
+                derivedFields:
+                  - name: trace_id
+                    matcherRegex: '"trace_id":"(\w+)"'
+                    url: '$${__value.raw}'
+                    datasourceUid: tempo
+                    urlDisplayLabel: Ver traza en Tempo
+            - name: Tempo
+              uid: tempo
+              type: tempo
+              access: proxy
+              url: http://tempo.monitoring.svc.cluster.local:3200
+              jsonData:
+                nodeGraph:
+                  enabled: true
+                tracesToLogsV2:
+                  datasourceUid: loki
+                  spanStartTimeShift: -5m
+                  spanEndTimeShift: 5m
+                  filterByTraceID: false
+                  filterBySpanID: false
+                  customQuery: true
+                  query: '{namespace="tienda"} |= "$${__trace.traceId}"'
+
+        kube-state-metrics:
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 128Mi}
+        prometheus-node-exporter:
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {memory: 64Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  # El job de certificados del webhook del operador parcha caBundle: no es una desviación real.
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions: ['.webhooks[]?.clientConfig.caBundle']
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions: ['.webhooks[]?.clientConfig.caBundle']
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true          # los CRDs del operador exceden el límite de kubectl apply clásico
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff: {duration: 20s, factor: 2, maxDuration: 5m}

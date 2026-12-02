@@ -1,0 +1,52 @@
+# Tempo monolítico con almacenamiento local en PVC (NFS).
+# Los servicios le mandan trazas por OTLP/HTTP a http://tempo.monitoring.svc:4318
+# El chart de Tempo se mudó de grafana/helm-charts (obsoleto) a grafana-community.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: acasneakers
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: tempo
+    targetRevision: 3.2.1          # Tempo 3.1.1
+    helm:
+      releaseName: tempo
+      valuesObject:
+        tempo:
+          retention: 48h
+          reportingEnabled: false
+          receivers:
+            jaeger: null           # solo OTLP: es lo que usa el SDK de OpenTelemetry
+            otlp:
+              protocols:
+                grpc:
+                  endpoint: "0.0.0.0:4317"
+                http:
+                  endpoint: "0.0.0.0:4318"
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+        persistence:
+          enabled: true
+          storageClassName: nfs-client
+          accessModes: [ReadWriteOnce]
+          size: 5Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: {duration: 20s, factor: 2, maxDuration: 5m}

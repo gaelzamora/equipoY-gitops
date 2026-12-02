@@ -1,0 +1,25 @@
+# Observabilidad propia de AcaSneakers (Argo CD: Application "monitoring").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+
+resources:
+  - servicemonitors.yaml
+  - prometheusrule.yaml
+  - alertmanagerconfig-telegram.yaml
+
+# Los dashboards se guardan como JSON en dashboards/ (exportables desde Grafana) y se
+# cargan con el sidecar de Grafana: ConfigMaps con la etiqueta grafana_dashboard=1.
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: AcaSneakers
+configMapGenerator:
+  - name: dashboard-infraestructura
+    files: [dashboards/infraestructura.json]
+  - name: dashboard-aplicacion
+    files: [dashboards/aplicacion.json]
+  - name: dashboard-negocio
+    files: [dashboards/negocio.json]

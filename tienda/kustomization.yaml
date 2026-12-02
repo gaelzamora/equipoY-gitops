@@ -27,9 +27,9 @@ configMapGenerator:
       - PGDATABASE=acasneakers
       - PGUSER=acasneakers
       - LOG_LEVEL=INFO
-      # Vacío = sin exportar trazas. En la Fase 4 se apunta a Tempo:
-      # http://tempo.monitoring.svc:4318 (cambiar a Jaeger sería solo cambiar esta línea).
-      - OTEL_EXPORTER_OTLP_ENDPOINT=
+      # Trazas OTLP/HTTP a Tempo. Pasar a Jaeger sería cambiar solo esta línea:
+      # http://jaeger-collector.monitoring.svc:4318
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo.monitoring.svc.cluster.local:4318
   - name: frontend-config
     literals:
       - MARCA=AcaSneakers

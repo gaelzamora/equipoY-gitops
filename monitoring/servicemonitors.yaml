@@ -1,0 +1,45 @@
+# Un ServiceMonitor por microservicio: Prometheus lee /metrics cada 15 s.
+# Selecciona los Services de tienda/ por su etiqueta "app" y el puerto llamado "http".
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: frontend
+  labels: {app.kubernetes.io/part-of: acasneakers}
+spec:
+  namespaceSelector: {matchNames: [tienda]}
+  selector: {matchLabels: {app: frontend}}
+  endpoints:
+    - {port: http, path: /metrics, interval: 15s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: svc-catalogo
+  labels: {app.kubernetes.io/part-of: acasneakers}
+spec:
+  namespaceSelector: {matchNames: [tienda]}
+  selector: {matchLabels: {app: svc-catalogo}}
+  endpoints:
+    - {port: http, path: /metrics, interval: 15s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: svc-carrito
+  labels: {app.kubernetes.io/part-of: acasneakers}
+spec:
+  namespaceSelector: {matchNames: [tienda]}
+  selector: {matchLabels: {app: svc-carrito}}
+  endpoints:
+    - {port: http, path: /metrics, interval: 15s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: svc-inventario
+  labels: {app.kubernetes.io/part-of: acasneakers}
+spec:
+  namespaceSelector: {matchNames: [tienda]}
+  selector: {matchLabels: {app: svc-inventario}}
+  endpoints:
+    - {port: http, path: /metrics, interval: 15s}

@@ -1,0 +1,39 @@
+# Alertmanager -> grupo de Telegram del equipo.
+# El token del bot vive en el Secret monitoring/telegram-bot (clave "token"), creado con
+# equipoY-app/infra/fase4/01-secretos-monitoreo.sh. Nunca en Git.
+# Solo se envían las alertas propias (equipo=acasneakers); las de kube-prometheus-stack
+# se ven en Alertmanager/Grafana pero no llenan el chat.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: telegram
+  labels:
+    alertmanagerConfig: acasneakers
+spec:
+  route:
+    receiver: telegram
+    matchers:
+      - {name: equipo, value: acasneakers, matchType: "="}
+    groupBy: [alertname, namespace, servicio]
+    groupWait: 10s
+    groupInterval: 1m
+    repeatInterval: 2h
+  receivers:
+    - name: telegram
+      telegramConfigs:
+        - botToken:
+            name: telegram-bot
+            key: token
+          chatID: -5485221357
+          sendResolved: true
+          parseMode: HTML
+          message: |-
+            {{ if eq .Status "firing" }}🔥 <b>ALERTA</b>{{ else }}✅ <b>RESUELTA</b>{{ end }} · AcaSneakers
+            {{ range .Alerts }}
+            <b>{{ .Labels.alertname }}</b>
+            Estado: {{ if eq .Status "firing" }}disparada{{ else }}resuelta{{ end }}
+            Severidad: {{ .Labels.severity }}
+            Namespace: {{ .Labels.namespace }}
+            Servicio: {{ .Labels.servicio }}
+            {{ .Annotations.summary }}
+            {{ end }}

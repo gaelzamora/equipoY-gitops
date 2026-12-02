@@ -1,0 +1,102 @@
+# Alertas de AcaSneakers. Todas llevan equipo=acasneakers (solo esas van a Telegram)
+# y la etiqueta "servicio" que muestra el mensaje.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: acasneakers
+  labels: {app.kubernetes.io/part-of: acasneakers}
+spec:
+  groups:
+    - name: acasneakers.plataforma
+      rules:
+        # 1. Microservicio caído: Prometheus no puede leer /metrics (up == 0) o el
+        #    Deployment se quedó sin réplicas disponibles (cuando no hay pods ni siquiera
+        #    existe la serie "up", por eso se cubren ambos casos).
+        - alert: MicroservicioCaido
+          expr: |
+            (sum by (namespace, service) (up{namespace="tienda"}) == 0)
+            or
+            (sum by (namespace, service) (label_replace(
+                kube_deployment_status_replicas_available{namespace="tienda", deployment=~"frontend|svc-.*"},
+                "service", "$1", "deployment", "(.*)")) == 0)
+          for: 1m
+          labels:
+            severity: critical
+            equipo: acasneakers
+            servicio: "{{ $labels.service }}"
+          annotations:
+            summary: "{{ $labels.service }} no responde (sin réplicas disponibles o up == 0)."
+
+        # 2. Pod reiniciándose repetidamente.
+        - alert: PodReiniciandoRepetidamente
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"tienda|monitoring|ci|argocd"}[10m]) >= 3
+          for: 1m
+          labels:
+            severity: warning
+            equipo: acasneakers
+            servicio: "{{ $labels.container }}"
+          annotations:
+            summary: "El pod {{ $labels.pod }} se reinició {{ $value | printf \"%.0f\" }} veces en 10 minutos."
+
+        # 3. Nodo NotReady.
+        - alert: NodoNoListo
+          expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+          for: 1m
+          labels:
+            severity: critical
+            equipo: acasneakers
+            namespace: cluster
+            servicio: "{{ $labels.node }}"
+          annotations:
+            summary: "El nodo {{ $labels.node }} está NotReady."
+
+        # 4. Disco del nodo (/) o del servidor NFS (/srv/nfs en el master) arriba de 80%.
+        - alert: DiscoCasiLleno
+          expr: |
+            (1 - node_filesystem_avail_bytes{fstype=~"xfs|ext4", mountpoint=~"/|/srv/nfs"}
+                 / node_filesystem_size_bytes{fstype=~"xfs|ext4", mountpoint=~"/|/srv/nfs"}) > 0.80
+          for: 5m
+          labels:
+            severity: warning
+            equipo: acasneakers
+            namespace: cluster
+            servicio: "{{ $labels.instance }} {{ $labels.mountpoint }}"
+          annotations:
+            summary: "Disco {{ $labels.mountpoint }} en {{ $labels.instance }} al {{ $value | humanizePercentage }}."
+
+    - name: acasneakers.aplicacion
+      rules:
+        # 5. Errores 5xx arriba de 5% en una ventana de 5 minutos (sin contar /health).
+        - alert: Errores5xxAltos
+          expr: |
+            sum by (namespace, service) (rate(http_requests_total{namespace="tienda", route!="/health", code=~"5.."}[5m]))
+              /
+            sum by (namespace, service) (rate(http_requests_total{namespace="tienda", route!="/health"}[5m]))
+              > 0.05
+          for: 1m
+          labels:
+            severity: critical
+            equipo: acasneakers
+            servicio: "{{ $labels.service }}"
+          annotations:
+            summary: "{{ $labels.service }} responde 5xx en el {{ $value | humanizePercentage }} de las peticiones (5 min)."
+
+    - name: acasneakers.negocio
+      rules:
+        # 6. Alerta de negocio: tasa de carritos abandonados > 50%.
+        #    La tasa la calcula svc-carrito en la base de datos sobre los carritos cerrados
+        #    en los últimos TASA_VENTANA_MINUTOS (15). Se exige un mínimo de 3 carritos
+        #    cerrados para no alertar por 1 de 1.
+        - alert: TasaAbandonoAlta
+          expr: |
+            max by (namespace, service) (acasneakers_tasa_abandono{namespace="tienda"}) > 0.5
+            and on (namespace, service)
+            (sum by (namespace, service) (increase(acasneakers_carritos_abandonados_total{namespace="tienda"}[15m]))
+             + sum by (namespace, service) (increase(acasneakers_carritos_convertidos_total{namespace="tienda"}[15m]))) >= 3
+          for: 2m
+          labels:
+            severity: warning
+            equipo: acasneakers
+            servicio: "{{ $labels.service }}"
+          annotations:
+            summary: "Tasa de carritos abandonados en {{ $value | humanizePercentage }} (umbral 50%)."
