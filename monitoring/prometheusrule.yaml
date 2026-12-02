@@ -19,7 +19,7 @@ spec:
             (sum by (namespace, service) (label_replace(
                 kube_deployment_status_replicas_available{namespace="tienda", deployment=~"frontend|svc-.*"},
                 "service", "$1", "deployment", "(.*)")) == 0)
-          for: 1m
+          for: 30s          # crítico: avisar rápido (la demo dura 4 min)
           labels:
             severity: critical
             equipo: acasneakers

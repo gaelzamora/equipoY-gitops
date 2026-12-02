@@ -16,7 +16,7 @@ spec:
       - {name: equipo, value: acasneakers, matchType: "="}
     groupBy: [alertname, namespace, servicio]
     groupWait: 10s
-    groupInterval: 1m
+    groupInterval: 30s     # el ✅ RESUELTA llega a más tardar 30 s después
     repeatInterval: 2h
   receivers:
     - name: telegram
