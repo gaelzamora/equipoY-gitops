@@ -1,0 +1,33 @@
+# La tienda AcaSneakers: todo lo que está en tienda/ (Kustomize).
+# selfHeal: si alguien escala o borra un Deployment a mano, Argo CD lo regresa al estado de Git.
+# prune: si un recurso se borra de Git, se borra del clúster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tienda
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: acasneakers
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/gaelzamora/equipoY-gitops.git
+    targetRevision: main
+    path: tienda
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tienda
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

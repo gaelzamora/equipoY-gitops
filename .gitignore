@@ -1,0 +1,5 @@
+.DS_Store
+# Nunca subir secretos: los Secrets se crean en el clúster con equipoY-app/infra/fase2/crear-secretos.sh
+*.secret.yaml
+secret*.yaml
+.env

@@ -1,0 +1,70 @@
+# Tienda AcaSneakers. Argo CD renderiza esta carpeta con Kustomize.
+#
+# - images: Tekton actualiza newTag (= SHA del commit) de cada servicio.
+# - configMapGenerator: cada cambio de configuración genera un ConfigMap con otro
+#   sufijo hash, lo que obliga a reiniciar los pods que lo usan (los pods no
+#   recargan variables de entorno solos).
+# - El Secret postgres-credenciales NO está aquí: se crea en el clúster con
+#   equipoY-app/infra/fase2/crear-secretos.sh y nunca se sube a Git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tienda
+
+resources:
+  - postgres/statefulset.yaml
+  - redis.yaml
+  - svc-catalogo.yaml
+  - svc-inventario.yaml
+  - svc-carrito.yaml
+  - frontend.yaml
+  - ingress.yaml
+
+configMapGenerator:
+  - name: comun-config
+    literals:
+      - PGHOST=postgres
+      - PGPORT=5432
+      - PGDATABASE=acasneakers
+      - PGUSER=acasneakers
+      - LOG_LEVEL=INFO
+      # Vacío = sin exportar trazas. En la Fase 4 se apunta a Tempo:
+      # http://tempo.monitoring.svc:4318 (cambiar a Jaeger sería solo cambiar esta línea).
+      - OTEL_EXPORTER_OTLP_ENDPOINT=
+  - name: frontend-config
+    literals:
+      - MARCA=AcaSneakers
+      - BANNER_TEXTO=Envío gratis en compras desde $1,999
+      - CATALOGO_URL=http://svc-catalogo:8000
+      - CARRITO_URL=http://svc-carrito:8000
+      - INVENTARIO_URL=http://svc-inventario:8000
+  - name: inventario-config
+    literals:
+      - REDIS_URL=redis://redis:6379/0
+      - CACHE_TTL_SEGUNDOS=30
+      - FALLA_PORCENTAJE=0
+  - name: carrito-config
+    literals:
+      - CATALOGO_URL=http://svc-catalogo:8000
+      - INVENTARIO_URL=http://svc-inventario:8000
+      # Abandonado = abierto, con artículos y sin actividad en ABANDONO_MINUTOS.
+      # Para la demo se baja a 2 minutos.
+      - ABANDONO_MINUTOS=2
+      - ABANDONO_REVISION_SEGUNDOS=30
+      - TASA_VENTANA_MINUTOS=15
+  - name: postgres-init
+    files:
+      - init.sql=postgres/init.sql
+
+images:
+  - name: acasneakers/frontend
+    newName: docker.io/gaelzamora/acasneakers-frontend
+    newTag: inicial
+  - name: acasneakers/svc-catalogo
+    newName: docker.io/gaelzamora/acasneakers-svc-catalogo
+    newTag: inicial
+  - name: acasneakers/svc-carrito
+    newName: docker.io/gaelzamora/acasneakers-svc-carrito
+    newTag: inicial
+  - name: acasneakers/svc-inventario
+    newName: docker.io/gaelzamora/acasneakers-svc-inventario
+    newTag: inicial

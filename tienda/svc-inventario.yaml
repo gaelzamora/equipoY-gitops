@@ -1,0 +1,103 @@
+# svc-inventario: stock por talla con caché en Redis.
+apiVersion: v1
+kind: Service
+metadata:
+  name: svc-inventario
+  labels:
+    app: svc-inventario
+    app.kubernetes.io/part-of: acasneakers
+    monitoreo: acasneakers        # lo selecciona el ServiceMonitor (Fase 4)
+spec:
+  selector:
+    app: svc-inventario
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: svc-inventario
+  labels:
+    app: svc-inventario
+    app.kubernetes.io/part-of: acasneakers
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0           # despliegue sin caída: primero arranca el pod nuevo
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: svc-inventario
+  template:
+    metadata:
+      labels:
+        app: svc-inventario
+        app.kubernetes.io/part-of: acasneakers
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:  # reparte las réplicas entre worker01 y worker02
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: svc-inventario
+      containers:
+        - name: svc-inventario
+          image: acasneakers/svc-inventario    # Kustomize lo cambia por docker.io/<usuario>/acasneakers-svc-inventario:<SHA>
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: comun-config
+            - configMapRef:
+                name: inventario-config
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credenciales
+                  key: password
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.namespace.name=tienda,k8s.pod.name=$(POD_NAME)
+          readinessProbe:           # deja de recibir tráfico si pierde sus dependencias
+            httpGet:
+              path: /health?dependencias=true
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:            # solo reinicia si el proceso dejó de responder
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

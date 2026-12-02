@@ -1,0 +1,21 @@
+# App-of-apps: Argo CD lee esta carpeta (apps/) y crea una Application por archivo.
+# La crea una sola vez equipoY-app/infra/fase3/01-argocd.sh; después se administra
+# a sí misma desde Git. Sin finalizer a propósito: borrarla no borra la tienda.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: raiz
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/gaelzamora/equipoY-gitops.git
+    targetRevision: main
+    path: apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
