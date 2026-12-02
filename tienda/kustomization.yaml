@@ -58,7 +58,7 @@ configMapGenerator:
 images:
   - name: acasneakers/frontend
     newName: docker.io/gaelzamora/acasneakers-frontend
-    newTag: aedcde7070f2e16dd265b9b1d386713b7d53ae08
+    newTag: f8b861101754903f642e05aa93feb31be7154370
   - name: acasneakers/svc-catalogo
     newName: docker.io/gaelzamora/acasneakers-svc-catalogo
     newTag: a2d9d17d36ccc516b8e2207a725628b00b77c953
