@@ -119,8 +119,13 @@ spec:
             limits: {memory: 768Mi}
           # Un solo pod a la vez: la base SQLite vive en un PVC de NFS y dos pods
           # escribiéndola durante un rolling update se bloquean (SQLITE_BUSY).
+          # (type: Recreate no se puede aplicar sobre el Deployment existente con
+          # Server-Side Apply; maxSurge 0 + maxUnavailable 1 hace lo mismo.)
           deploymentStrategy:
-            type: Recreate
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 0
+              maxUnavailable: 1
           grafana.ini:
             # Las alertas las maneja Alertmanager (-> Telegram); el motor de alertas propio
             # de Grafana solo consume memoria y escribe en SQLite cada pocos segundos.
