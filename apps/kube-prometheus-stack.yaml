@@ -113,9 +113,27 @@ spec:
             storageClassName: nfs-client
             accessModes: [ReadWriteOnce]
             size: 1Gi
+          # Grafana 13 pasó de 384Mi y el kernel lo mató (OOMKilled) al abrir los dashboards.
           resources:
-            requests: {cpu: 50m, memory: 192Mi}
-            limits: {memory: 384Mi}
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          # Un solo pod a la vez: la base SQLite vive en un PVC de NFS y dos pods
+          # escribiéndola durante un rolling update se bloquean (SQLITE_BUSY).
+          deploymentStrategy:
+            type: Recreate
+          grafana.ini:
+            # Las alertas las maneja Alertmanager (-> Telegram); el motor de alertas propio
+            # de Grafana solo consume memoria y escribe en SQLite cada pocos segundos.
+            unified_alerting:
+              enabled: false
+            analytics:
+              reporting_enabled: false
+              check_for_updates: false
+              check_for_plugin_updates: false
+            plugins:
+              preinstall_disabled: true
+            news:
+              news_feed_enabled: false
           sidecar:
             dashboards:
               enabled: true
