@@ -23,7 +23,7 @@ metadata:
     app: svc-inventario
     app.kubernetes.io/part-of: acasneakers
 spec:
-  replicas: 0
+  replicas: 1
   revisionHistoryLimit: 3
   strategy:
     type: RollingUpdate
